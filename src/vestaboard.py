@@ -37,7 +37,7 @@ class CloudClient:
         Returns:
             dict with message information including 'text' and 'characters'
         """
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.get(
                 self.BASE_URL,
                 headers={  # type: ignore[arg-type]
@@ -80,7 +80,7 @@ class CloudClient:
         if override:
             payload["override"] = True
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 self.BASE_URL,
                 headers={  # type: ignore[arg-type]
@@ -98,7 +98,7 @@ class CloudClient:
         Returns:
             dict with transition settings
         """
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.get(
                 f"{self.BASE_URL}/transition",
                 headers={  # type: ignore[arg-type]
@@ -131,7 +131,7 @@ class CloudClient:
 
         payload = {"transition": transition, "transitionSpeed": speed}
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.put(
                 f"{self.BASE_URL}/transition",
                 headers={  # type: ignore[arg-type]
@@ -154,7 +154,7 @@ class CloudClient:
         """
         payload = {"message": text}
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 self.FORMAT_URL,
                 headers={"Content-Type": "application/json"},  # type: ignore[arg-type]
@@ -207,7 +207,7 @@ class LocalClient:
                 "or pass enablement_token."
             )
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 f"{self.base_url}/enablement",
                 headers={  # type: ignore[arg-type]
@@ -257,7 +257,7 @@ class LocalClient:
         if step_size:
             payload["step_size"] = step_size
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 f"{self.base_url}/message",
                 headers={  # type: ignore[arg-type]
@@ -267,7 +267,10 @@ class LocalClient:
                 json=payload,
             )
             response.raise_for_status()
-            return response.json()  # type: ignore
+            # Device returns 201 with empty body on success
+            if response.content:
+                return response.json()  # type: ignore
+            return {"status": "success", "statusCode": response.status_code}
 
     async def read_message(self) -> dict[str, Any]:
         """Read the currently displayed message on the local Vestaboard.
@@ -283,7 +286,7 @@ class LocalClient:
                 "API key not found. Enable the API first or set " "VESTABOARD_LOCAL_API_KEY."
             )
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.get(
                 f"{self.base_url}/message",
                 headers={  # type: ignore[arg-type]
@@ -303,8 +306,8 @@ class VestaboardManager:
         cloud_token: Optional[str] = None,
         local_api_key: Optional[str] = None,
         local_enablement_token: Optional[str] = None,
-        local_host: str = "vestaboard.local",
-        local_port: int = 7000,
+        local_host: Optional[str] = None,
+        local_port: Optional[int] = None,
     ):
         """Initialize Vestaboard manager.
 
@@ -312,8 +315,8 @@ class VestaboardManager:
             cloud_token: Cloud API token
             local_api_key: Local API key
             local_enablement_token: Local enablement token
-            local_host: Local API hostname
-            local_port: Local API port
+            local_host: Local API hostname (defaults to VESTABOARD_LOCAL_HOST or vestaboard.local)
+            local_port: Local API port (defaults to VESTABOARD_LOCAL_PORT or 7000)
         """
         self._cloud_client: Optional[CloudClient] = None
         self._local_client: LocalClient
@@ -325,10 +328,14 @@ class VestaboardManager:
             except VestaboardError:
                 pass
 
+        # Load local config from env vars if not provided
+        final_host = local_host or os.getenv("VESTABOARD_LOCAL_HOST", "vestaboard.local")
+        final_port = local_port or int(os.getenv("VESTABOARD_LOCAL_PORT", "7000"))
+
         # Always initialize local client
         self._local_client = LocalClient(
-            host=local_host,
-            port=local_port,
+            host=final_host,
+            port=final_port,
             api_key=local_api_key,
             enablement_token=local_enablement_token,
         )

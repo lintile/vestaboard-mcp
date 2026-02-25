@@ -5,10 +5,14 @@ import json
 import logging
 from typing import Any, cast
 
+from dotenv import load_dotenv
 import mcp.types as types
 from mcp.server import Server
 
 from src.vestaboard import CloudClient, VestaboardError, VestaboardManager
+
+# Load environment variables from .env
+load_dotenv()
 
 # Configure logging
 logging.basicConfig(level=logging.DEBUG)
@@ -16,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 # Initialize manager
 vb_manager = VestaboardManager()
+
 
 app = Server("vestaboard-mcp")
 
@@ -272,19 +277,26 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[types.TextCont
             )
         ]
     except Exception as e:
-        logger.exception(f"Error calling tool {name}")
+        logger.exception(f"Error calling tool {name}: {type(e).__name__}: {str(e)}")
+        error_msg = f"Error: {type(e).__name__}: {str(e)}"
         return [
             types.TextContent(
                 type="text",
-                text=f"Error: {str(e)}",
+                text=error_msg,
             )
         ]
 
 
 if __name__ == "__main__":
-    # This server is designed to be run by an MCP client like Claude
-    # or integrated into an MCP configuration.
-    # For development, use: python -m mcp.cli run src.server:app
-    import logging
+    import anyio
+    from mcp.server.stdio import stdio_server
 
-    logging.info("Vestaboard MCP server started")
+    async def main() -> None:
+        async with stdio_server() as (read_stream, write_stream):
+            await app.run(
+                read_stream,
+                write_stream,
+                app.create_initialization_options(),
+            )
+
+    anyio.run(main)
